@@ -11,7 +11,7 @@ repos:
         files: .gitignore
     -   id: trailing-whitespace
 -   repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: v1.109.5
+    rev: v1.110.0
     hooks:
     # Both run offline; neither needs AWS credentials.
     -   id: terraform_fmt

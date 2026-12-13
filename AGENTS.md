@@ -21,6 +21,13 @@ that customizes its subject claim, or a deploy job that sets `environment:` (whi
 `repo:...:environment:<name>`), can no longer assume the role. Check
 `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` before relying on it for a new caller.
 
+## Secrets' placeholder is a contract with rust-utils
+
+`aws_ssm_parameter.secret` writes a placeholder starting with `UNSET`, and `jluszcz_rust_utils::ssm` refuses any value
+with that prefix, so a parameter that was recreated (and so reset) fails at cold start naming the parameter, rather than
+sending the placeholder to an API as a credential. Change the prefix in both or neither. Bumping `value_wo_version`
+rewrites the placeholder over every caller's real value on their next apply; don't.
+
 ## Releasing
 
 Tag the merged `main` with the next semver (`git tag -a v1.1.0 -m "..." origin/main && git push origin v1.1.0`); never

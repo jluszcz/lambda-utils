@@ -165,3 +165,104 @@ run "rejects_a_malformed_repository" {
 
   expect_failures = [var.github_repository]
 }
+
+run "no_secrets_creates_no_parameters_or_policy" {
+  command = plan
+
+  assert {
+    condition     = length(aws_ssm_parameter.secret) == 0 && length(aws_iam_policy.secrets) == 0
+    error_message = "secrets resources must be absent unless asked for"
+  }
+}
+
+run "secrets_become_parameters_named_in_the_environment" {
+  command = plan
+
+  variables {
+    environment = { KEY = "value" }
+    secrets     = ["API_KEY"]
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.secret["API_KEY"].name == "/app/API_KEY"
+    error_message = "parameter must be /<name>/<SECRET>"
+  }
+
+  assert {
+    condition     = aws_ssm_parameter.secret["API_KEY"].type == "SecureString"
+    error_message = "secret must be a SecureString"
+  }
+
+  assert {
+    condition     = aws_lambda_function.this.environment[0].variables["API_KEY_PARAMETER"] == "/app/API_KEY"
+    error_message = "function must be told the parameter name"
+  }
+
+  assert {
+    condition     = !contains(keys(aws_lambda_function.this.environment[0].variables), "API_KEY")
+    error_message = "the secret itself must not be in the environment"
+  }
+
+  assert {
+    condition     = aws_lambda_function.this.environment[0].variables["KEY"] == "value"
+    error_message = "plain environment variables are kept alongside"
+  }
+
+  assert {
+    condition     = aws_iam_policy.secrets[0].name == "app.secrets"
+    error_message = "secrets policy name"
+  }
+}
+
+run "rejects_a_secret_also_passed_as_plain_environment" {
+  command = plan
+
+  variables {
+    environment = { API_KEY = "plaintext" }
+    secrets     = ["API_KEY"]
+  }
+
+  expect_failures = [var.secrets]
+}
+
+run "rejects_a_malformed_secret_name" {
+  command = plan
+
+  variables {
+    secrets = ["api-key"]
+  }
+
+  expect_failures = [var.secrets]
+}
+
+run "rejects_an_environment_key_the_module_sets_for_a_secret" {
+  command = plan
+
+  variables {
+    environment = { API_KEY_PARAMETER = "/elsewhere" }
+    secrets     = ["API_KEY"]
+  }
+
+  expect_failures = [var.secrets]
+}
+
+run "rejects_a_secret_named_like_another_secrets_parameter_variable" {
+  command = plan
+
+  variables {
+    secrets = ["API_KEY", "API_KEY_PARAMETER"]
+  }
+
+  expect_failures = [var.secrets]
+}
+
+run "rejects_secrets_for_a_function_named_like_a_reserved_ssm_prefix" {
+  command = plan
+
+  variables {
+    name    = "ssm-cleaner"
+    secrets = ["API_KEY"]
+  }
+
+  expect_failures = [var.secrets]
+}

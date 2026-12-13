@@ -55,9 +55,11 @@ aws ssm put-parameter --overwrite --name /<name>/API_KEY --value "$API_KEY"
 Triggers (schedules, S3 notifications, Alexa) stay with the caller: they differ per function and take
 `module.lambda.function_name` or `module.lambda.function_arn`.
 
-A function that calls Bedrock passes `bedrock_model_id` (an inference profile id). The module grants that profile and
-its foundation model, and sets `BEDROCK_MODEL_ID` on the function, so the model the code invokes and the one IAM allows
-come from the same line. A caller that already has its own `<name>.bedrock` policy must move it into the module rather
+A function that calls Bedrock sets `bedrock = true`. The module reads the account's shared model, an inference profile
+id in the `/bedrock/model-id` SSM parameter that the AmazonWebServices repo creates, grants that profile and its
+foundation model, and sets `BEDROCK_MODEL_ID` on the function, so the model the code invokes and the one IAM allows
+can't disagree. The parameter is read at plan time: after it changes, each caller picks up the new model on its next
+apply. A function that needs a different model passes `bedrock_model_id` instead, which skips the parameter. A caller that already has its own `<name>.bedrock` policy must move it into the module rather
 than let it be destroyed and recreated, since the two share an IAM name:
 
 ```hcl

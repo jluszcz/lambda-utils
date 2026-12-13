@@ -29,6 +29,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_data "aws_ssm_parameter" {
+    defaults = {
+      insecure_value = "us.anthropic.claude-shared"
+    }
+  }
+
   mock_resource "aws_lambda_function" {
     defaults = {
       arn = "arn:aws:lambda:us-east-2:123456789012:function:app"
@@ -307,12 +313,62 @@ run "bedrock_merges_with_other_environment" {
   }
 }
 
+run "bedrock_uses_the_shared_model" {
+  command = plan
+
+  variables {
+    bedrock = true
+  }
+
+  assert {
+    condition     = data.aws_ssm_parameter.bedrock_model_id[0].name == "/bedrock/model-id"
+    error_message = "the shared model must come from the parameter AmazonWebServices creates"
+  }
+
+  assert {
+    condition = toset(data.aws_iam_policy_document.bedrock[0].statement[0].resources) == toset([
+      "arn:aws:bedrock:*::foundation-model/anthropic.claude-shared",
+      "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-shared",
+    ])
+    error_message = "policy must cover the shared model's profile and foundation model"
+  }
+
+  assert {
+    condition     = aws_lambda_function.this.environment[0].variables["BEDROCK_MODEL_ID"] == "us.anthropic.claude-shared"
+    error_message = "the function must invoke the shared model"
+  }
+}
+
+run "bedrock_model_id_overrides_the_shared_model" {
+  command = plan
+
+  variables {
+    bedrock          = true
+    bedrock_model_id = "us.anthropic.claude-haiku-5-5"
+  }
+
+  assert {
+    condition     = length(data.aws_ssm_parameter.bedrock_model_id) == 0
+    error_message = "an explicit model must not depend on the shared parameter existing"
+  }
+
+  assert {
+    condition     = aws_lambda_function.this.environment[0].variables["BEDROCK_MODEL_ID"] == "us.anthropic.claude-haiku-5-5"
+    error_message = "the explicit model wins"
+  }
+}
+
 run "no_bedrock_by_default" {
   command = plan
 
   assert {
     condition     = length(aws_iam_policy.bedrock) == 0
     error_message = "no bedrock policy without a model"
+  }
+
+  assert {
+    condition     = length(data.aws_ssm_parameter.bedrock_model_id) == 0
+    error_message = "a function without Bedrock must not need the shared parameter"
   }
 }
 

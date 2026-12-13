@@ -9,14 +9,23 @@ locals {
 
   secret_parameters = { for s in var.secrets : s => "/${var.name}/${s}" }
 
+  # Decided from inputs alone, so the counts below are known at plan time.
+  bedrock = var.bedrock || var.bedrock_model_id != null
+
+  # insecure_value: a String parameter, and `value` would mark the model id,
+  # and everything derived from it, sensitive in every plan.
+  bedrock_model_id = var.bedrock_model_id != null ? var.bedrock_model_id : (
+    var.bedrock ? data.aws_ssm_parameter.bedrock_model_id[0].insecure_value : null
+  )
+
   # Inference profile ids carry a geography prefix (`us.`, `eu.`, ...) that the
   # underlying foundation model's id doesn't.
-  bedrock_foundation_model = var.bedrock_model_id == null ? null : replace(var.bedrock_model_id, "/^(us-gov|us|eu|apac|jp|au|ca|global)\\./", "")
+  bedrock_foundation_model = local.bedrock_model_id == null ? null : replace(local.bedrock_model_id, "/^(us-gov|us|eu|apac|jp|au|ca|global)\\./", "")
 
   environment = merge(
     var.environment,
     { for s, parameter in local.secret_parameters : "${s}_PARAMETER" => parameter },
-    var.bedrock_model_id == null ? {} : { BEDROCK_MODEL_ID = var.bedrock_model_id },
+    local.bedrock ? { BEDROCK_MODEL_ID = local.bedrock_model_id } : {},
   )
 }
 
@@ -93,6 +102,10 @@ resource "aws_lambda_function" "this" {
     aws_cloudwatch_log_group.this,
     aws_iam_role_policy_attachment.basic_execution,
     aws_iam_role_policy_attachment.secrets,
+    # A new shared model changes BEDROCK_MODEL_ID and this policy in one apply;
+    # updating the policy first keeps the function from invoking a model IAM
+    # doesn't allow yet.
+    aws_iam_role_policy_attachment.bedrock,
   ]
 }
 
@@ -139,31 +152,39 @@ resource "aws_iam_role_policy_attachment" "secrets" {
 
 # Bedrock
 
+# Created by the AmazonWebServices repo, one per region; the name is also a
+# contract with jluszcz_rust_utils' bedrock client.
+data "aws_ssm_parameter" "bedrock_model_id" {
+  count = var.bedrock && var.bedrock_model_id == null ? 1 : 0
+
+  name = "/bedrock/model-id"
+}
+
 # Both ARNs are needed: the inference profile is what gets invoked, and it
 # routes to the foundation model, in whichever region it picks — hence the
 # wildcard region. The model id is also passed to the function as
 # BEDROCK_MODEL_ID, so the code invokes exactly what this policy allows.
 data "aws_iam_policy_document" "bedrock" {
-  count = var.bedrock_model_id == null ? 0 : 1
+  count = local.bedrock ? 1 : 0
 
   statement {
     actions = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     resources = [
       "arn:aws:bedrock:*::foundation-model/${local.bedrock_foundation_model}",
-      "arn:aws:bedrock:*:*:inference-profile/${var.bedrock_model_id}",
+      "arn:aws:bedrock:*:*:inference-profile/${local.bedrock_model_id}",
     ]
   }
 }
 
 resource "aws_iam_policy" "bedrock" {
-  count = var.bedrock_model_id == null ? 0 : 1
+  count = local.bedrock ? 1 : 0
 
   name   = "${var.name}.bedrock${local.iam_suffix}"
   policy = data.aws_iam_policy_document.bedrock[0].json
 }
 
 resource "aws_iam_role_policy_attachment" "bedrock" {
-  count = var.bedrock_model_id == null ? 0 : 1
+  count = local.bedrock ? 1 : 0
 
   role       = aws_iam_role.lambda.name
   policy_arn = aws_iam_policy.bedrock[0].arn

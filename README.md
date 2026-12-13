@@ -14,7 +14,7 @@ It pairs with two things outside this repo:
 
 ```hcl
 module "lambda" {
-  source = "git::https://github.com/jluszcz/lambda-utils.git?ref=v1.0.0"
+  source = "git::https://github.com/jluszcz/lambda-utils.git?ref=v1.2.0"
 
   name              = "my-function"
   description       = "What it does"
@@ -73,7 +73,9 @@ moved {
 ```
 
 Logs default to Lambda's JSON format (`log_format`), which pairs with `jluszcz_rust_utils::lambda::run`'s JSON output:
-each line carries its level and the invocation's `requestId`.
+each line carries its level and the invocation's `requestId`. Lambda can drop JSON lines below `application_log_level`; the module
+defaults it to `TRACE` so the code's own verbosity decides, where Lambda's default (`INFO`) would silently drop debug
+output.
 
 See `variables.tf` for every input and its default.
 

@@ -8,9 +8,15 @@ locals {
   artifact   = "${var.name}.zip"
 
   secret_parameters = { for s in var.secrets : s => "/${var.name}/${s}" }
+
+  # Inference profile ids carry a geography prefix (`us.`, `eu.`, ...) that the
+  # underlying foundation model's id doesn't.
+  bedrock_foundation_model = var.bedrock_model_id == null ? null : replace(var.bedrock_model_id, "/^(us-gov|us|eu|apac|jp|au|ca|global)\\./", "")
+
   environment = merge(
     var.environment,
     { for s, parameter in local.secret_parameters : "${s}_PARAMETER" => parameter },
+    var.bedrock_model_id == null ? {} : { BEDROCK_MODEL_ID = var.bedrock_model_id },
   )
 }
 
@@ -69,6 +75,13 @@ resource "aws_lambda_function" "this" {
     }
   }
 
+  logging_config {
+    log_format = var.log_format
+    # Only JSON logs can be filtered by level; Lambda rejects a level on Text.
+    application_log_level = var.log_format == "JSON" ? var.application_log_level : null
+    log_group             = aws_cloudwatch_log_group.this.name
+  }
+
   lifecycle {
     # Code is deployed by GitHub Actions, not Terraform.
     ignore_changes = [s3_bucket, s3_key, s3_object_version]
@@ -124,6 +137,38 @@ resource "aws_iam_role_policy_attachment" "secrets" {
   policy_arn = aws_iam_policy.secrets[0].arn
 }
 
+# Bedrock
+
+# Both ARNs are needed: the inference profile is what gets invoked, and it
+# routes to the foundation model, in whichever region it picks — hence the
+# wildcard region. The model id is also passed to the function as
+# BEDROCK_MODEL_ID, so the code invokes exactly what this policy allows.
+data "aws_iam_policy_document" "bedrock" {
+  count = var.bedrock_model_id == null ? 0 : 1
+
+  statement {
+    actions = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    resources = [
+      "arn:aws:bedrock:*::foundation-model/${local.bedrock_foundation_model}",
+      "arn:aws:bedrock:*:*:inference-profile/${var.bedrock_model_id}",
+    ]
+  }
+}
+
+resource "aws_iam_policy" "bedrock" {
+  count = var.bedrock_model_id == null ? 0 : 1
+
+  name   = "${var.name}.bedrock${local.iam_suffix}"
+  policy = data.aws_iam_policy_document.bedrock[0].json
+}
+
+resource "aws_iam_role_policy_attachment" "bedrock" {
+  count = var.bedrock_model_id == null ? 0 : 1
+
+  role       = aws_iam_role.lambda.name
+  policy_arn = aws_iam_policy.bedrock[0].arn
+}
+
 # Errors alarm
 
 data "aws_sns_topic" "alarms" {
@@ -173,9 +218,10 @@ data "aws_iam_policy_document" "github_deploy" {
     resources = ["${data.aws_s3_bucket.code.arn}/${local.artifact}"]
   }
 
-  # GetFunction backs the `aws lambda wait function-updated-v2` in github-utils' deploy-lambda.yml.
+  # GetFunction backs the `aws lambda wait function-updated-v2` in github-utils'
+  # deploy-lambda.yml, and InvokeFunction its optional post-deploy smoke test.
   statement {
-    actions   = ["lambda:UpdateFunctionCode", "lambda:GetFunction"]
+    actions   = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:InvokeFunction"]
     resources = [aws_lambda_function.this.arn]
   }
 }

@@ -266,3 +266,113 @@ run "rejects_secrets_for_a_function_named_like_a_reserved_ssm_prefix" {
 
   expect_failures = [var.secrets]
 }
+
+run "bedrock_grants_the_profile_and_its_foundation_model" {
+  command = plan
+
+  variables {
+    bedrock_model_id = "us.anthropic.claude-haiku-5-5"
+  }
+
+  assert {
+    condition = toset(data.aws_iam_policy_document.bedrock[0].statement[0].resources) == toset([
+      "arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-5-5",
+      "arn:aws:bedrock:*:*:inference-profile/us.anthropic.claude-haiku-5-5",
+    ])
+    error_message = "policy must cover the inference profile and the model it routes to"
+  }
+
+  assert {
+    condition     = aws_iam_policy.bedrock[0].name == "app.bedrock"
+    error_message = "bedrock policy name"
+  }
+
+  assert {
+    condition     = aws_lambda_function.this.environment[0].variables["BEDROCK_MODEL_ID"] == "us.anthropic.claude-haiku-5-5"
+    error_message = "the function must invoke the model the policy allows"
+  }
+}
+
+run "bedrock_merges_with_other_environment" {
+  command = plan
+
+  variables {
+    bedrock_model_id = "us.anthropic.claude-haiku-5-5"
+    environment      = { KEY = "value" }
+  }
+
+  assert {
+    condition     = length(aws_lambda_function.this.environment[0].variables) == 2
+    error_message = "BEDROCK_MODEL_ID must join, not replace, the caller's environment"
+  }
+}
+
+run "no_bedrock_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(aws_iam_policy.bedrock) == 0
+    error_message = "no bedrock policy without a model"
+  }
+}
+
+run "logs_as_json_by_default" {
+  command = plan
+
+  assert {
+    condition     = aws_lambda_function.this.logging_config[0].log_format == "JSON"
+    error_message = "log format"
+  }
+
+  assert {
+    condition     = aws_lambda_function.this.logging_config[0].log_group == "/aws/lambda/app"
+    error_message = "logging_config must name the module's log group"
+  }
+}
+
+run "rejects_an_unknown_log_format" {
+  command = plan
+
+  variables {
+    log_format = "XML"
+  }
+
+  expect_failures = [var.log_format]
+}
+
+run "keeps_every_application_log_level_by_default" {
+  command = plan
+
+  assert {
+    condition     = aws_lambda_function.this.logging_config[0].application_log_level == "TRACE"
+    error_message = "Lambda must not filter out the code's debug lines"
+  }
+}
+
+run "text_logs_set_no_level" {
+  command = plan
+
+  variables {
+    log_format = "Text"
+  }
+
+  assert {
+    condition     = aws_lambda_function.this.logging_config[0].application_log_level == null
+    error_message = "Lambda rejects a log level on Text logs"
+  }
+}
+
+run "secrets_and_bedrock_share_the_environment" {
+  command = plan
+
+  variables {
+    environment      = { KEY = "value" }
+    secrets          = ["API_KEY"]
+    bedrock_model_id = "us.anthropic.claude-haiku-5-5"
+  }
+
+  assert {
+    condition     = toset(keys(aws_lambda_function.this.environment[0].variables)) == toset(["KEY", "API_KEY_PARAMETER", "BEDROCK_MODEL_ID"])
+    error_message = "the caller's environment, secret parameters and BEDROCK_MODEL_ID must all be set"
+  }
+}

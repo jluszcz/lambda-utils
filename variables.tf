@@ -109,10 +109,16 @@ variable "secrets" {
   }
 }
 
+variable "bedrock" {
+  type        = bool
+  default     = false
+  description = "Whether the function calls Bedrock, using the account's shared model: the inference profile id in the `/bedrock/model-id` SSM parameter, read at plan time. Grants `bedrock:InvokeModel` (and its streaming variant) on it and its foundation model and sets `BEDROCK_MODEL_ID`, so the code and the policy can't disagree."
+}
+
 variable "bedrock_model_id" {
   type        = string
   default     = null
-  description = "Bedrock inference profile id the function invokes, such as `us.anthropic.claude-haiku-5-5`. Grants `bedrock:InvokeModel` (and its streaming variant) on it and its foundation model and sets `BEDROCK_MODEL_ID`, so the code and the policy can't disagree. Null for none."
+  description = "Bedrock inference profile id the function invokes, such as `us.anthropic.claude-haiku-4-5-20251001-v1:0`, in place of the shared one `bedrock` reads. Implies `bedrock`. Null for the shared model, or none."
 }
 
 variable "log_format" {

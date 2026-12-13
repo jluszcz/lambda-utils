@@ -108,3 +108,31 @@ variable "secrets" {
     error_message = "A function whose name starts with \"aws\" or \"ssm\" can't have secrets: SSM rejects parameter names under /aws or /ssm."
   }
 }
+
+variable "bedrock_model_id" {
+  type        = string
+  default     = null
+  description = "Bedrock inference profile id the function invokes, such as `us.anthropic.claude-haiku-5-5`. Grants `bedrock:InvokeModel` (and its streaming variant) on it and its foundation model and sets `BEDROCK_MODEL_ID`, so the code and the policy can't disagree. Null for none."
+}
+
+variable "log_format" {
+  type        = string
+  default     = "JSON"
+  description = "Lambda log format, `JSON` or `Text`. JSON also turns Lambda's own START/END/REPORT lines into JSON, and lets Lambda filter application lines by their `level`."
+
+  validation {
+    condition     = contains(["JSON", "Text"], var.log_format)
+    error_message = "log_format must be JSON or Text."
+  }
+}
+
+variable "application_log_level" {
+  type        = string
+  default     = "TRACE"
+  description = "Lowest level of the function's own JSON log lines that Lambda keeps; ignored for Text logs. The default keeps every line, so the verbosity the code logs at (`jluszcz_rust_utils::lambda::run`'s, or `RUST_LOG`) decides. Lambda's own default would be INFO, silently dropping debug output."
+
+  validation {
+    condition     = contains(["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"], var.application_log_level)
+    error_message = "application_log_level must be one of TRACE, DEBUG, INFO, WARN, ERROR or FATAL."
+  }
+}

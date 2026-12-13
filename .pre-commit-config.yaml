@@ -1,0 +1,24 @@
+repos:
+-   repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+    -   id: check-merge-conflict
+    -   id: check-toml
+    -   id: check-yaml
+    -   id: detect-aws-credentials
+    -   id: end-of-file-fixer
+    -   id: file-contents-sorter
+        files: .gitignore
+    -   id: trailing-whitespace
+-   repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.109.5
+    hooks:
+    # Both run offline; neither needs AWS credentials.
+    -   id: terraform_fmt
+    -   id: terraform_validate
+        args:
+            - --tf-init-args=-backend=false
+            # Its own data dir: `.terraform/` may hold the S3 backend from an
+            # apply-time `terraform init`, which makes even `-backend=false`
+            # need AWS credentials.
+            - --env-vars=TF_DATA_DIR=.terraform-validate

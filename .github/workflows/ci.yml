@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+
+    paths:
+      - '.github/workflows/**'
+      - '**.tf'
+      - '**.tftest.hcl'
+
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform:
+    uses: jluszcz/github-utils/.github/workflows/terraform-ci.yml@v2
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_wrapper: false
+
+      # The tests run against a mocked provider: no AWS credentials.
+      - run: terraform init -backend=false
+
+      - run: terraform test

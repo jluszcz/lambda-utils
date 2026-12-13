@@ -33,6 +33,25 @@ resource "aws_iam_role_policy_attachment" "extra" {
 }
 ```
 
+### Secrets
+
+Secrets never go in `environment`, which lands in plaintext in both the Lambda config and Terraform state. Name them in
+`secrets` instead:
+
+```hcl
+  secrets = ["API_KEY"]
+```
+
+The module creates a SecureString parameter `/<name>/API_KEY` holding a placeholder, lets the execution role read it, and
+sets `API_KEY_PARAMETER=/<name>/API_KEY` on the function. The value is write-only, so it is never stored in state and
+Terraform never reverts it. Set the real value after the first apply, before the next invocation:
+
+```sh
+aws ssm put-parameter --overwrite --name /<name>/API_KEY --value "$API_KEY"
+```
+
+`jluszcz_rust_utils::ssm::secret("API_KEY")` reads it at runtime (or `API_KEY` itself, for a local run).
+
 Triggers (schedules, S3 notifications, Alexa) stay with the caller: they differ per function and take
 `module.lambda.function_name` or `module.lambda.function_arn`.
 

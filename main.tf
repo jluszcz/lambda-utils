@@ -6,6 +6,12 @@ locals {
   region     = data.aws_region.current.region
   iam_suffix = var.regional ? ".${local.region}" : ""
   artifact   = "${var.name}.zip"
+
+  secret_parameters = { for s in var.secrets : s => "/${var.name}/${s}" }
+  environment = merge(
+    var.environment,
+    { for s, parameter in local.secret_parameters : "${s}_PARAMETER" => parameter },
+  )
 }
 
 # Created by the AmazonWebServices repo, one per region.
@@ -56,7 +62,7 @@ resource "aws_lambda_function" "this" {
   memory_size   = var.memory_size
 
   dynamic "environment" {
-    for_each = length(var.environment) > 0 ? [var.environment] : []
+    for_each = length(local.environment) > 0 ? [local.environment] : []
 
     content {
       variables = environment.value
@@ -70,7 +76,52 @@ resource "aws_lambda_function" "this" {
 
   # An invocation before the log group exists makes Lambda create it, with no
   # retention, and the log group's own create then fails.
-  depends_on = [aws_cloudwatch_log_group.this, aws_iam_role_policy_attachment.basic_execution]
+  depends_on = [
+    aws_cloudwatch_log_group.this,
+    aws_iam_role_policy_attachment.basic_execution,
+    aws_iam_role_policy_attachment.secrets,
+  ]
+}
+
+# Secrets
+
+# The value is write-only, so Terraform neither stores it in state nor notices
+# when it is overwritten out of band. Recreating a parameter (renaming the
+# function or the secret) resets it to the placeholder, which jluszcz_rust_utils'
+# `ssm` reader refuses by its "UNSET:" prefix.
+resource "aws_ssm_parameter" "secret" {
+  for_each = local.secret_parameters
+
+  name             = each.value
+  description      = "Secret for Lambda ${var.name}. Managed out of band: aws ssm put-parameter --overwrite."
+  type             = "SecureString"
+  value_wo         = "UNSET: aws ssm put-parameter --overwrite --name ${each.value} --value ..."
+  value_wo_version = 1
+}
+
+# No kms:Decrypt: the parameters use the AWS managed aws/ssm key, whose key
+# policy already allows decryption through SSM by any principal in the account.
+data "aws_iam_policy_document" "secrets" {
+  count = length(var.secrets) > 0 ? 1 : 0
+
+  statement {
+    actions   = ["ssm:GetParameter"]
+    resources = [for p in aws_ssm_parameter.secret : p.arn]
+  }
+}
+
+resource "aws_iam_policy" "secrets" {
+  count = length(var.secrets) > 0 ? 1 : 0
+
+  name   = "${var.name}.secrets${local.iam_suffix}"
+  policy = data.aws_iam_policy_document.secrets[0].json
+}
+
+resource "aws_iam_role_policy_attachment" "secrets" {
+  count = length(var.secrets) > 0 ? 1 : 0
+
+  role       = aws_iam_role.lambda.name
+  policy_arn = aws_iam_policy.secrets[0].arn
 }
 
 # Errors alarm

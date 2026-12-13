@@ -77,3 +77,34 @@ variable "alarm_topic_name" {
   nullable    = true
   description = "Name of an existing SNS topic, in the function's region, that the errors alarm notifies. The AmazonWebServices repo creates `alarms` in each region that hosts functions. Null disables the alarm."
 }
+
+variable "secrets" {
+  type        = set(string)
+  default     = []
+  description = "Environment-variable-style names of secrets the function reads from SSM Parameter Store at runtime. Each gets a SecureString parameter `/<name>/<SECRET>` that the execution role can read, and the function gets `<SECRET>_PARAMETER` set to that parameter's name. Terraform writes only a placeholder, so the real value never enters state; set it with `aws ssm put-parameter --overwrite`."
+
+  validation {
+    condition     = alltrue([for s in var.secrets : can(regex("^[A-Z][A-Z0-9_]*$", s))])
+    error_message = "secrets must be upper-case environment variable names, such as API_KEY."
+  }
+
+  # The point of a secret is that its value stays out of the Lambda config and Terraform state.
+  validation {
+    condition     = length(setintersection(var.secrets, keys(var.environment))) == 0
+    error_message = "A secret must not also be passed in environment, which would put its value back in the Lambda config and state."
+  }
+
+  # The module's `<SECRET>_PARAMETER` would silently replace a same-named
+  # environment entry, and a secret with that name would read the parameter's
+  # name as its own plaintext value.
+  validation {
+    condition     = length(setintersection([for s in var.secrets : "${s}_PARAMETER"], concat(keys(var.environment), tolist(var.secrets)))) == 0
+    error_message = "<SECRET>_PARAMETER is set by the module, so it must not also be an environment key or another secret."
+  }
+
+  # SSM rejects parameter names that start with "aws" or "ssm", case-insensitively.
+  validation {
+    condition     = length(var.secrets) == 0 || !can(regex("^(?i)(aws|ssm)", var.name))
+    error_message = "A function whose name starts with \"aws\" or \"ssm\" can't have secrets: SSM rejects parameter names under /aws or /ssm."
+  }
+}

@@ -23,7 +23,7 @@ that customizes its subject claim, or a deploy job that sets `environment:` (whi
 
 ## Secrets' placeholder is a contract with rust-utils
 
-`aws_ssm_parameter.secret` writes a placeholder starting with `UNSET`, and `jluszcz_rust_utils::ssm` refuses any value
+`aws_ssm_parameter.secret` writes a placeholder starting with `UNSET:`, and `jluszcz_rust_utils::ssm` refuses any value
 with that prefix, so a parameter that was recreated (and so reset) fails at cold start naming the parameter, rather than
 sending the placeholder to an API as a credential. Change the prefix in both or neither. Bumping `value_wo_version`
 rewrites the placeholder over every caller's real value on their next apply; don't.

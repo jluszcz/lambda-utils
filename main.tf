@@ -88,7 +88,7 @@ resource "aws_lambda_function" "this" {
 # The value is write-only, so Terraform neither stores it in state nor notices
 # when it is overwritten out of band. Recreating a parameter (renaming the
 # function or the secret) resets it to the placeholder, which jluszcz_rust_utils'
-# `ssm` reader refuses by its "UNSET" prefix.
+# `ssm` reader refuses by its "UNSET:" prefix.
 resource "aws_ssm_parameter" "secret" {
   for_each = local.secret_parameters
 

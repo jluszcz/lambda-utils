@@ -14,7 +14,7 @@ It pairs with two things outside this repo:
 
 ```hcl
 module "lambda" {
-  source = "git::https://github.com/jluszcz/lambda-utils.git?ref=v1.2.0"
+  source = "git::https://github.com/jluszcz/lambda-utils.git?ref=v1.3.0"
 
   name              = "my-function"
   description       = "What it does"
